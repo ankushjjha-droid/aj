@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DOCKRUN — Packing Station Control</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+  --ink:#e8e6df;
+  --ink-dim:#9a9884;
+  --bg:#14140f;
+  --bg-panel:#1c1c15;
+  --bg-panel-2:#232319;
+  --line:#3a3a2c;
+  --amber:#ffb020;
+  --amber-dim:#8a6416;
+  --green:#5fd97a;
+  --red:#ff5c5c;
+  --blue:#6db4ff;
+  --font-body:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono:'IBM Plex Mono', 'Courier New', monospace;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);}
+::selection{background:var(--amber);color:#14140f;}
+a{color:inherit;}
+
+/* ---------- layout ---------- */
+.app{display:flex;min-height:100vh;}
+.sidebar{
+  width:230px;flex-shrink:0;background:var(--bg-panel);
+  border-right:1px solid var(--line);
+  display:flex;flex-direction:column;padding:20px 0;
+  position:sticky;top:0;height:100vh;
+}
+.brand{padding:0 20px 18px 20px;border-bottom:1px solid var(--line);margin-bottom:10px;}
+.brand-mark{
+  font-family:var(--font-mono);font-weight:700;font-size:20px;letter-spacing:2px;color:var(--amber);
+  display:flex;align-items:center;gap:8px;
+}
+.brand-mark .dot{width:8px;height:8px;background:var(--green);border-radius:50%;box-shadow:0 0 8px var(--green);animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
+.brand-sub{font-size:10px;letter-spacing:2px;color:var(--ink-dim);margin-top:4px;text-transform:uppercase;}
+
+.nav{display:flex;flex-direction:column;padding:8px 10px;gap:2px;}
+.nav button{
+  all:unset;cursor:pointer;padding:11px 12px;border-radius:6px;color:var(--ink-dim);
+  font-size:13px;letter-spacing:.3px;display:flex;align-items:center;gap:10px;
+  transition:background .15s, color .15s;
+}
+.nav button .n{font-family:var(--font-mono);font-size:11px;color:var(--amber-dim);width:18px;}
+.nav button:hover{background:var(--bg-panel-2);color:var(--ink);}
+.nav button.active{background:var(--bg-panel-2);color:var(--amber);}
+.nav button.active .n{color:var(--amber);}
+
+.nav-footer{margin-top:auto;padding:14px 20px;border-top:1px solid var(--line);font-size:11px;color:var(--ink-dim);}
+.status-row{display:flex;align-items:center;gap:6px;margin-bottom:6px;}
+.status-dot{width:6px;height:6px;border-radius:50%;background:var(--green);}
+.status-dot.off{background:var(--red);}
+
+.main{flex:1;padding:28px 34px;max-width:1400px;}
+.pagehead{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:22px;flex-wrap:wrap;gap:10px;}
+.pagehead h1{font-family:var(--font-mono);font-weight:700;font-size:22px;letter-spacing:.5px;margin:0;}
+.pagehead .sub{color:var(--ink-dim);font-size:13px;margin-top:4px;}
+.tab{display:none;}
+.tab.active{display:block;animation:fade .2s ease;}
+@keyframes fade{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
+
+/* ---------- primitives ---------- */
+.grid{display:grid;gap:16px;}
+.grid.cols-4{grid-template-columns:repeat(4,1fr);}
+.grid.cols-3{grid-template-columns:repeat(3,1fr);}
+.grid.cols-2{grid-template-columns:repeat(2,1fr);}
+@media (max-width:1000px){.grid.cols-4{grid-template-columns:repeat(2,1fr);}.grid.cols-3{grid-template-columns:repeat(2,1fr);}}
+
+.card{background:var(--bg-panel);border:1px solid var(--line);border-radius:10px;padding:18px;}
+.card h3{margin:0 0 4px 0;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--ink-dim);font-weight:600;}
+.stat{font-family:var(--font-mono);font-size:30px;font-weight:700;color:var(--amber);margin-top:6px;}
+.stat.green{color:var(--green);}
+.stat.red{color:var(--red);}
+.stat.blue{color:var(--blue);}
+.stat-note{font-size:11px;color:var(--ink-dim);margin-top:4px;}
+
+.btn{
+  all:unset;cursor:pointer;padding:10px 16px;border-radius:6px;font-size:13px;font-weight:600;
+  background:var(--amber);color:#171710;letter-spacing:.3px;display:inline-flex;align-items:center;gap:6px;
+  transition:transform .1s, filter .15s;
+}
+.btn:hover{filter:brightness(1.1);}
+.btn:active{transform:scale(.97);}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);}
+.btn.ghost:hover{border-color:var(--amber-dim);}
+.btn.danger{background:var(--red);color:#1a0808;}
+.btn.small{padding:6px 10px;font-size:12px;}
+.btn:disabled{opacity:.4;cursor:not-allowed;}
+.btn.yes{background:var(--green);color:#08210f;}
+.btn.no{background:var(--bg-panel-2);border:1px solid var(--line);color:var(--ink);}
+
+input[type=text],input[type=number],input[type=file]{
+  background:var(--bg-panel-2);border:1px solid var(--line);color:var(--ink);
+  padding:9px 11px;border-radius:6px;font-family:var(--font-body);font-size:13px;
+}
+input[type=text]:focus,input[type=number]:focus{outline:1px solid var(--amber);border-color:var(--amber);}
+table{width:100%;border-collapse:collapse;font-size:12.5px;}
+th{text-align:left;color:var(--ink-dim);font-weight:600;letter-spacing:.5px;text-transform:uppercase;font-size:10.5px;padding:9px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg-panel);}
+td{padding:9px 10px;border-bottom:1px solid #2a2a20;vertical-align:top;}
+tr:hover td{background:var(--bg-panel-2);}
+.mono{font-family:var(--font-mono);}
+.table-wrap{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:8px;}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:10.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;}
+.pill.low{background:#3a1414;color:var(--red);}
+.pill.ok{background:#123a1c;color:var(--green);}
+.empty{padding:40px 20px;text-align:center;color:var(--ink-dim);}
+.empty b{color:var(--ink);}
+
+/* ---------- scan station ---------- */
+.scan-wrap{display:grid;grid-template-columns:1.1fr 1fr;gap:20px;}
+@media (max-width:1100px){.scan-wrap{grid-template-columns:1fr;}}
+.scan-box{
+  background:linear-gradient(180deg,var(--bg-panel-2),var(--bg-panel));
+  border:1px solid var(--line);border-radius:12px;padding:26px;text-align:center;
+}
+.scan-input{
+  width:100%;text-align:center;font-family:var(--font-mono);font-size:22px;letter-spacing:3px;
+  padding:18px;border-radius:8px;background:#0e0e0a;border:2px solid var(--amber-dim);color:var(--amber);
+}
+.scan-input.armed{border-color:var(--amber);box-shadow:0 0 0 3px rgba(255,176,32,.15);}
+.scan-hint{font-size:11.5px;color:var(--ink-dim);margin-top:10px;}
+.last-scan{margin-top:18px;border-top:1px solid var(--line);padding-top:18px;text-align:left;}
+.last-scan.flash-ok{animation:flashOk .6s ease;}
+.last-scan.flash-err{animation:flashErr .6s ease;}
+@keyframes flashOk{0%{background:rgba(95,217,122,.18);}100%{background:transparent;}}
+@keyframes flashErr{0%{background:rgba(255,92,92,.18);}100%{background:transparent;}}
+.ls-row{display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px dashed #2a2a20;}
+.ls-row span:first-child{color:var(--ink-dim);}
+.ls-row span:last-child{font-family:var(--font-mono);text-align:right;}
+.feed{max-height:600px;overflow:auto;}
+.feed-item{display:flex;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #262619;font-size:12.5px;}
+.feed-item .awb{font-family:var(--font-mono);color:var(--ink);}
+.feed-item .meta{color:var(--ink-dim);}
+.feed-item.err{background:rgba(255,92,92,.06);}
+.feed-item.err .awb{color:var(--red);}
+
+/* ---------- import ---------- */
+.dropzone{
+  border:2px dashed var(--line);border-radius:12px;padding:38px;text-align:center;color:var(--ink-dim);
+  cursor:pointer;transition:border-color .15s,background .15s;
+}
+.dropzone:hover,.dropzone.drag{border-color:var(--amber);background:rgba(255,176,32,.04);}
+.dropzone b{color:var(--ink);}
+
+.banner{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:8px;font-size:13px;margin-bottom:14px;}
+.banner.warn{background:#2a2210;border:1px solid var(--amber-dim);color:var(--amber);}
+.banner.err{background:#2a1414;border:1px solid #6b2323;color:var(--red);}
+.banner.info{background:#132029;border:1px solid #234a5f;color:var(--blue);}
+.banner.ok{background:#123a1c;border:1px solid #1e5c30;color:var(--green);}
+
+.reminder-card{border:1px solid var(--red);background:rgba(255,92,92,.06);border-radius:10px;padding:14px 16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;}
+.reminder-card .rtext b{color:var(--red);}
+.reminder-card .ractions{display:flex;gap:8px;}
+
+.toast-wrap{position:fixed;bottom:20px;right:20px;display:flex;flex-direction:column;gap:8px;z-index:999;}
+.toast{background:var(--bg-panel-2);border:1px solid var(--line);border-left:4px solid var(--amber);padding:12px 16px;border-radius:6px;font-size:12.5px;max-width:320px;box-shadow:0 6px 20px rgba(0,0,0,.4);animation:toastin .2s ease;}
+.toast.ok{border-left-color:var(--green);}
+.toast.err{border-left-color:var(--red);}
+@keyframes toastin{from{transform:translateX(20px);opacity:0;}to{transform:none;opacity:1;}}
+
+.editable{background:transparent;border:1px solid transparent;color:var(--ink);width:100%;font-family:inherit;font-size:inherit;padding:3px 5px;border-radius:4px;}
+.editable:hover{border-color:var(--line);}
+.editable:focus{outline:none;border-color:var(--amber);background:#0e0e0a;}
+.row-flag{color:var(--amber);font-size:10px;}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap;}
+.search{flex:1;min-width:200px;}
+.count-badge{font-family:var(--font-mono);font-size:11px;color:var(--ink-dim);}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><span class="dot"></span>DOCKRUN</div>
+      <div class="brand-sub">Packing Station Control</div>
+    </div>
+    <div class="nav">
+      <button data-tab="dashboard" class="active"><span class="n">01</span>Dashboard</button>
+      <button data-tab="import"><span class="n">02</span>Import Orders (PDF)</button>
+      <button data-tab="scan"><span class="n">03</span>Scan Station</button>
+      <button data-tab="inventory"><span class="n">04</span>Inventory</button>
+      <button data-tab="boxes"><span class="n">05</span>Packing Boxes</button>
+      <button data-tab="history"><span class="n">06</span>History &amp; Export</button>
+    </div>
+    <div class="nav-footer">
+      <div class="status-row"><span class="status-dot" id="notifDot"></span><span id="notifText">Notifications off</span></div>
+      <div class="status-row"><span class="status-dot" id="scanDot"></span><span>Scanner input ready</span></div>
+    </div>
+  </div>
+
+  <div class="main">
+
+    <!-- DASHBOARD -->
+    <div class="tab active" id="tab-dashboard">
+      <div class="pagehead">
+        <div><h1>Dashboard</h1><div class="sub">Today's packing station overview</div></div>
+        <button class="btn ghost" id="enableNotifBtn">Enable PC notifications</button>
+      </div>
+      <div class="grid cols-4" style="margin-bottom:18px;">
+        <div class="card"><h3>Orders imported</h3><div class="stat" id="statTotal">0</div><div class="stat-note">from uploaded PDFs</div></div>
+        <div class="card"><h3>Scanned &amp; packed</h3><div class="stat green" id="statScanned">0</div><div class="stat-note" id="statScannedNote">0% complete</div></div>
+        <div class="card"><h3>Pending</h3><div class="stat blue" id="statPending">0</div><div class="stat-note">still to scan</div></div>
+        <div class="card"><h3>Scan errors</h3><div class="stat red" id="statErrors">0</div><div class="stat-note">not found / duplicate</div></div>
+      </div>
+      <div id="reminderZone"></div>
+      <div class="card">
+        <h3 style="margin-bottom:10px;">Recent scan activity</h3>
+        <div id="dashFeed" class="feed"><div class="empty">No scans yet. Head to <b>Scan Station</b> once orders are imported.</div></div>
+      </div>
+    </div>
+
+    <!-- IMPORT -->
+    <div class="tab" id="tab-import">
+      <div class="pagehead"><div><h1>Import Orders</h1><div class="sub">Upload Flipkart shipping-label PDFs — one label per page</div></div></div>
+
+      <div class="banner info">Every field below is auto-read from the PDF and is editable — check the row before confirming, especially the <b>AWB number</b>, since that's what the scanner matches against.</div>
+
+      <div class="dropzone" id="dropzone">
+        <div style="font-size:28px;margin-bottom:8px;">⇪</div>
+        <div><b>Click to upload</b> or drag a Flipkart labels PDF here</div>
+        <div style="font-size:11.5px;margin-top:6px;">Multiple PDFs supported — upload one at a time, they'll stack into the same queue</div>
+        <input type="file" id="fileInput" accept="application/pdf" style="display:none">
+      </div>
+      <div id="importStatus" style="margin-top:12px;"></div>
+
+      <div id="previewWrap" style="margin-top:20px;display:none;">
+        <div class="toolbar">
+          <b id="previewCount"></b>
+          <span class="count-badge" id="previewFlagCount"></span>
+          <span style="flex:1;"></span>
+          <button class="btn ghost small" id="cancelPreview">Discard</button>
+          <button class="btn small" id="confirmImport">Confirm &amp; add to queue</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>AWB No.</th><th>Order ID</th><th>Customer</th><th>Address</th><th>SKU</th><th>Product</th><th>Qty</th><th>Price ₹</th><th>Date</th>
+            </tr></thead>
+            <tbody id="previewBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCAN -->
+    <div class="tab" id="tab-scan">
+      <div class="pagehead"><div><h1>Scan Station</h1><div class="sub">Connected via barcode-to-PC (USB/Bluetooth HID) scanner</div></div></div>
+      <div class="scan-wrap">
+        <div>
+          <div class="scan-box">
+            <input type="text" id="scanInput" class="scan-input armed" placeholder="Scan AWB barcode…" autocomplete="off">
+            <div class="scan-hint">Keep this window focused — the scanner types into whatever field is active, no extra driver needed. Manual typing works too, just press Enter.</div>
+            <div id="lastScan" class="last-scan">
+              <div class="empty" style="padding:14px 0;">Waiting for first scan…</div>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="padding:0;overflow:hidden;">
+          <div style="padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;">
+            <h3 style="margin:0;">Live scan feed</h3>
+            <span class="count-badge" id="feedCount">0 scans</span>
+          </div>
+          <div class="feed" id="scanFeed"><div class="empty">Scans will appear here in real time.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- INVENTORY -->
+    <div class="tab" id="tab-inventory">
+      <div class="pagehead">
+        <div><h1>Inventory</h1><div class="sub">Stock auto-decreases as matching SKUs get scanned — reminder fires at 20 units</div></div>
+        <button class="btn" id="addInvBtn">+ Add product</button>
+      </div>
+      <div id="invReminders"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>SKU</th><th>Product name</th><th>Qty in stock</th><th>Status</th><th></th></tr></thead>
+          <tbody id="invBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- BOXES -->
+    <div class="tab" id="tab-boxes">
+      <div class="pagehead"><div><h1>Packing Boxes</h1><div class="sub">One box is used per scanned parcel — reminder fires at 20 boxes</div></div></div>
+      <div id="boxReminders"></div>
+      <div class="grid cols-3">
+        <div class="card">
+          <h3>Boxes in stock</h3>
+          <div class="stat" id="boxStat">0</div>
+          <div style="display:flex;gap:8px;margin-top:14px;">
+            <input type="number" id="boxAdjust" placeholder="e.g. 100" style="width:110px;">
+            <button class="btn small" id="boxSetBtn">Set stock</button>
+          </div>
+          <div class="stat-note" style="margin-top:8px;">Sets the absolute count — use after a new box delivery.</div>
+        </div>
+        <div class="card">
+          <h3>Reminder threshold</h3>
+          <div class="stat blue" id="boxThreshDisplay">20</div>
+          <div style="display:flex;gap:8px;margin-top:14px;">
+            <input type="number" id="boxThreshInput" placeholder="20" style="width:110px;">
+            <button class="btn ghost small" id="boxThreshBtn">Update</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Used this session</h3>
+          <div class="stat green" id="boxUsedStat">0</div>
+          <div class="stat-note">boxes consumed by scans</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HISTORY -->
+    <div class="tab" id="tab-history">
+      <div class="pagehead">
+        <div><h1>History &amp; Export</h1><div class="sub">Every scanned parcel, ready to download</div></div>
+        <button class="btn" id="exportBtn">⬇ Export to Excel</button>
+      </div>
+      <div class="toolbar">
+        <input type="text" class="search" id="historySearch" placeholder="Search by AWB, customer, SKU…">
+        <span class="count-badge" id="historyCount"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Scan time</th><th>AWB No.</th><th>Order ID</th><th>Customer</th><th>Address</th><th>SKU</th><th>Product</th><th>Qty</th><th>Price ₹</th></tr></thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+/* =========================================================
+   DOCKRUN — Packing Station Control
+   Single-file tool: PDF label import, barcode scan matching,
+   inventory + box tracking with reorder reminders, Excel export.
+   Data persists via window.storage (personal, per-user).
+   ========================================================= */
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const STORE = {
+  orders: "orders_v1",
+  inventory: "inventory_v1",
+  boxes: "boxes_v1",
+};
+
+let state = {
+  orders: [],
+  inventory: [],
+  boxes: { qty: 0, threshold: 20, paused: false, usedThisSession: 0 },
+  pendingPreview: [],
+};
+
+/* ---------------- storage helpers ---------------- */
+async function loadAll(){
+  try{ const r = await window.storage.get(STORE.orders); state.orders = r ? JSON.parse(r.value) : []; }catch(e){ state.orders = []; }
+  try{ const r = await window.storage.get(STORE.inventory); state.inventory = r ? JSON.parse(r.value) : []; }catch(e){ state.inventory = []; }
+  try{ const r = await window.storage.get(STORE.boxes); state.boxes = r ? JSON.parse(r.value) : state.boxes; }catch(e){}
+}
+async function saveOrders(){ try{ await window.storage.set(STORE.orders, JSON.stringify(state.orders), false); }catch(e){ toast("Couldn't save orders — storage error.", "err"); } }
+async function saveInventory(){ try{ await window.storage.set(STORE.inventory, JSON.stringify(state.inventory), false); }catch(e){ toast("Couldn't save inventory — storage error.", "err"); } }
+async function saveBoxes(){ try{ await window.storage.set(STORE.boxes, JSON.stringify(state.boxes), false); }catch(e){ toast("Couldn't save box count — storage error.", "err"); } }
+
+/* ---------------- toast ---------------- */
+function toast(msg, type){
+  type = type || "info";
+  const wrap = document.getElementById("toastWrap");
+  const t = document.createElement("div");
+  t.className = "toast " + type;
+  t.textContent = msg;
+  wrap.appendChild(t);
+  setTimeout(function(){ t.style.opacity="0"; t.style.transition="opacity .3s"; setTimeout(function(){t.remove();},300); }, 4200);
+}
+
+/* ---------------- nav ---------------- */
+document.querySelectorAll(".nav button").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    document.querySelectorAll(".nav button").forEach(function(b){b.classList.remove("active");});
+    document.querySelectorAll(".tab").forEach(function(t){t.classList.remove("active");});
+    btn.classList.add("active");
+    document.getElementById("tab-"+btn.dataset.tab).classList.add("active");
+    if(btn.dataset.tab==="scan") document.getElementById("scanInput").focus();
+    renderAll();
+  });
+});
+
+/* =========================================================
+   BEEP SOUNDS (Web Audio — no external files needed)
+   ========================================================= */
+let audioCtx;
+function ensureAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+function beep(freq, duration, type, vol, delay){
+  type = type || "sine"; vol = vol===undefined?0.25:vol; delay = delay||0;
+  try{
+    const ctx = ensureAudio();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    gain.gain.value = vol;
+    osc.connect(gain); gain.connect(ctx.destination);
+    const t0 = ctx.currentTime + delay;
+    osc.start(t0);
+    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0+duration);
+    osc.stop(t0+duration);
+  }catch(e){}
+}
+function beepSuccess(){ beep(1500, 0.09, "sine", 0.3); }
+function beepError(){ beep(220, 0.18, "square", 0.25); beep(180, 0.22, "square", 0.25, 0.2); }
+function beepWarn(){ beep(700, 0.08, "triangle", 0.25); beep(700, 0.08, "triangle", 0.25, 0.14); }
+
+/* =========================================================
+   NOTIFICATIONS
+   ========================================================= */
+let notifEnabled = false;
+document.getElementById("enableNotifBtn").addEventListener("click", async function(){
+  if(!("Notification" in window)){ toast("This browser doesn't support notifications.", "err"); return; }
+  const perm = await Notification.requestPermission();
+  notifEnabled = perm === "granted";
+  updateNotifStatus();
+  if(notifEnabled) toast("PC notifications enabled.", "ok");
+  else toast("Notifications blocked — enable them in your browser's site settings to get reminders.", "err");
+});
+function updateNotifStatus(){
+  document.getElementById("notifDot").classList.toggle("off", !notifEnabled);
+  document.getElementById("notifText").textContent = notifEnabled ? "Notifications on" : "Notifications off";
+}
+function pushNotification(title, body){
+  if(notifEnabled && "Notification" in window && Notification.permission==="granted"){
+    try{ new Notification(title, { body: body }); }catch(e){}
+  }
+}
+
+/* =========================================================
+   PDF IMPORT + PARSING
+   ========================================================= */
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+dropzone.addEventListener("click", function(){ fileInput.click(); });
+dropzone.addEventListener("dragover", function(e){ e.preventDefault(); dropzone.classList.add("drag"); });
+dropzone.addEventListener("dragleave", function(){ dropzone.classList.remove("drag"); });
+dropzone.addEventListener("drop", function(e){
+  e.preventDefault(); dropzone.classList.remove("drag");
+  if(e.dataTransfer.files.length) handlePdfFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", function(e){ if(e.target.files.length) handlePdfFile(e.target.files[0]); });
+
+async function handlePdfFile(file){
+  const statusEl = document.getElementById("importStatus");
+  if(file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")){
+    statusEl.innerHTML = "<div class=\"banner err\">That's not a PDF. Please upload the Flipkart labels file as a .pdf.</div>";
+    return;
+  }
+  statusEl.innerHTML = '<div class="banner info">Reading ' + escapeHtml(file.name) + ' — extracting labels…</div>';
+  try{
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const parsed = [];
+    for(let i=1;i<=pdf.numPages;i++){
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      const text = content.items.map(function(it){return it.str;}).join(" ").replace(/\s+/g," ").trim();
+      if(text.length < 20) continue;
+      const order = parseLabelText(text, i);
+      if(order) parsed.push(order);
+    }
+    if(parsed.length === 0){
+      statusEl.innerHTML = "<div class=\"banner err\">Couldn't find any readable labels in this PDF. It may be a scanned image rather than text — try a text-based export from Flipkart Seller Hub.</div>";
+      return;
+    }
+    state.pendingPreview = parsed;
+    statusEl.innerHTML = '<div class="banner ok">Extracted ' + parsed.length + ' label' + (parsed.length>1?'s':'') + ' from ' + pdf.numPages + ' page' + (pdf.numPages>1?'s':'') + '. Review below before adding to the queue.</div>';
+    renderPreview();
+  }catch(err){
+    console.error(err);
+    statusEl.innerHTML = "<div class=\"banner err\">Couldn't read this PDF (" + escapeHtml(err.message||"unknown error") + "). Try re-exporting it from Flipkart and upload again.</div>";
+  }
+}
+
+function parseLabelText(text, pageNum){
+  function get(re){ const m = text.match(re); return m ? m[1].trim() : ""; }
+
+  let awb = get(/AWB\s*(?:No\.?|Number|#)?\s*[:\-]?\s*([A-Z0-9]{8,20})/i);
+  if(!awb){
+    const bare = text.match(/\b\d{10,15}\b/);
+    awb = bare ? bare[0] : "";
+  }
+
+  let orderId = get(/Order\s*(?:ID|No\.?)\s*[:\-]?\s*(OD\d{5,}|[A-Z0-9]{10,20})/i);
+  let sku = get(/SKU\s*(?:ID)?\s*[:\-]?\s*([A-Za-z0-9\-_\.]{3,30})/i);
+  let product = get(/(?:Product|Item)\s*(?:Name|Description)?\s*[:\-]\s*([A-Za-z0-9 &\-\+\.,'\/]{4,80}?)(?=\s{2,}|Qty|SKU|₹|Rs\.)/i);
+
+  let qtyRaw = get(/Qty\s*[:\-]?\s*(\d{1,3})/i);
+  let qty = qtyRaw ? parseInt(qtyRaw,10) : null;
+
+  let priceRaw = get(/(?:Total|Amount|Price|Order\s*Value)\s*[:\-]?\s*(?:Rs\.?|₹|INR)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+  let price = priceRaw ? parseFloat(priceRaw.replace(/,/g,"")) : null;
+
+  let qtyEstimated = false;
+  if(qty===null || isNaN(qty)){
+    if(price !== null && price > 200){ qty = 2; qtyEstimated = true; }
+    else qty = 1;
+  }
+  if(price===null || isNaN(price)) price = 0;
+
+  let name = get(/(?:Ship\s*To|Deliver\s*To|Customer\s*Name|Consignee)\s*[:\-]?\s*([A-Za-z][A-Za-z .]{2,40})/i);
+
+  let address = "";
+  const addrMatch = text.match(/(?:Ship\s*To|Deliver\s*To|Address)\s*[:\-]?\s*(.{10,180}?\d{6})/i);
+  if(addrMatch) address = addrMatch[1].trim();
+  const pincodeMatch = text.match(/\b\d{6}\b/);
+  const pincode = pincodeMatch ? pincodeMatch[0] : "";
+
+  let date = get(/(?:Order\s*Date|Date)\s*[:\-]?\s*(\d{1,2}[\-\/\. ][A-Za-z0-9]{2,9}[\-\/\. ]\d{2,4})/i);
+
+  if(!awb) return null;
+
+  return {
+    id: "ord_" + awb + "_" + Date.now() + "_" + pageNum,
+    awb: awb,
+    orderId: orderId || "—",
+    customerName: name || "Unknown",
+    address: address || "—",
+    pincode: pincode,
+    sku: sku || "—",
+    product: product || "—",
+    qty: qty,
+    qtyEstimated: qtyEstimated,
+    price: price,
+    date: date || "—",
+    status: "pending",
+    scanTime: null,
+  };
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+
+function renderPreview(){
+  const wrap = document.getElementById("previewWrap");
+  const body = document.getElementById("previewBody");
+  const list = state.pendingPreview;
+  if(!list.length){ wrap.style.display="none"; return; }
+  wrap.style.display="block";
+  document.getElementById("previewCount").textContent = list.length + " label" + (list.length>1?"s":"") + " parsed";
+  const flagged = list.filter(function(o){return o.qtyEstimated;}).length;
+  document.getElementById("previewFlagCount").textContent = flagged ? (flagged + " qty auto-estimated (₹200+ rule) — check these") : "";
+  body.innerHTML = list.map(function(o,idx){
+    return '<tr>'+
+      '<td><input class="editable mono" data-idx="'+idx+'" data-field="awb" value="'+escapeHtml(o.awb)+'"></td>'+
+      '<td><input class="editable mono" data-idx="'+idx+'" data-field="orderId" value="'+escapeHtml(o.orderId)+'"></td>'+
+      '<td><input class="editable" data-idx="'+idx+'" data-field="customerName" value="'+escapeHtml(o.customerName)+'"></td>'+
+      '<td><input class="editable" data-idx="'+idx+'" data-field="address" value="'+escapeHtml(o.address)+'"></td>'+
+      '<td><input class="editable mono" data-idx="'+idx+'" data-field="sku" value="'+escapeHtml(o.sku)+'"></td>'+
+      '<td><input class="editable" data-idx="'+idx+'" data-field="product" value="'+escapeHtml(o.product)+'"></td>'+
+      '<td><input class="editable mono" style="width:44px;" data-idx="'+idx+'" data-field="qty" value="'+o.qty+'">'+(o.qtyEstimated?'<div class="row-flag">est.</div>':'')+'</td>'+
+      '<td><input class="editable mono" style="width:60px;" data-idx="'+idx+'" data-field="price" value="'+o.price+'"></td>'+
+      '<td><input class="editable mono" style="width:80px;" data-idx="'+idx+'" data-field="date" value="'+escapeHtml(o.date)+'"></td>'+
+    '</tr>';
+  }).join("");
+  body.querySelectorAll("input.editable").forEach(function(inp){
+    inp.addEventListener("change", function(){
+      const idx = +inp.dataset.idx, field = inp.dataset.field;
+      let v = inp.value;
+      if(field==="qty") v = Math.max(1, parseInt(v,10)||1);
+      if(field==="price") v = parseFloat(v)||0;
+      state.pendingPreview[idx][field] = v;
+      if(field==="qty") state.pendingPreview[idx].qtyEstimated = false;
+    });
+  });
+}
+
+document.getElementById("cancelPreview").addEventListener("click", function(){
+  state.pendingPreview = [];
+  document.getElementById("previewWrap").style.display="none";
+  document.getElementById("importStatus").innerHTML = "";
+});
+
+document.getElementById("confirmImport").addEventListener("click", async function(){
+  const existingAwbs = new Set(state.orders.map(function(o){return o.awb;}));
+  let added = 0, skipped = 0;
+  state.pendingPreview.forEach(function(o){
+    if(existingAwbs.has(o.awb)){ skipped++; return; }
+    state.orders.push(o);
+    existingAwbs.add(o.awb);
+    added++;
+  });
+  await saveOrders();
+  state.pendingPreview = [];
+  document.getElementById("previewWrap").style.display="none";
+  document.getElementById("importStatus").innerHTML = '<div class="banner ok">Added ' + added + ' order' + (added!==1?'s':'') + ' to the queue.' + (skipped? (' ' + skipped + ' skipped — AWB already in the system.') : '') + '</div>';
+  renderAll();
+});
+
+/* =========================================================
+   SCAN STATION
+   ========================================================= */
+const scanInput = document.getElementById("scanInput");
+
+scanInput.addEventListener("keypress", async function(e){
+  if(e.key === "Enter"){
+    e.preventDefault();
+    const raw = scanInput.value.trim();
+    scanInput.value = "";
+    if(!raw) return;
+    await processScan(raw);
+  }
+});
+document.addEventListener("click", function(e){
+  const activeTab = document.querySelector(".tab.active");
+  if(activeTab && activeTab.id === "tab-scan" && e.target.tagName !== "INPUT"){
+    scanInput.focus();
+  }
+});
+setInterval(function(){
+  const activeTab = document.querySelector(".tab.active");
+  if(activeTab && activeTab.id === "tab-scan" && document.activeElement !== scanInput){
+    scanInput.focus();
+  }
+}, 1500);
+
+async function processScan(code){
+  const order = state.orders.find(function(o){ return o.awb === code || o.awb.toUpperCase() === code.toUpperCase(); });
+  const lastScanEl = document.getElementById("lastScan");
+
+  if(!order){
+    beepError();
+    lastScanEl.className = "last-scan flash-err";
+    lastScanEl.innerHTML =
+      '<div class="ls-row"><span>Status</span><span style="color:var(--red);">NOT FOUND</span></div>'+
+      '<div class="ls-row"><span>Scanned code</span><span>'+escapeHtml(code)+'</span></div>'+
+      "<div class=\"stat-note\" style=\"margin-top:8px;\">This AWB isn't in any imported order. Check the barcode, or re-import the PDF for this parcel.</div>";
+    addFeedItem(code, "NOT FOUND", true);
+    return;
+  }
+
+  if(order.status === "scanned"){
+    beepWarn();
+    lastScanEl.className = "last-scan flash-err";
+    lastScanEl.innerHTML =
+      '<div class="ls-row"><span>Status</span><span style="color:var(--amber);">DUPLICATE — already packed</span></div>'+
+      '<div class="ls-row"><span>AWB</span><span>'+escapeHtml(order.awb)+'</span></div>'+
+      '<div class="ls-row"><span>Customer</span><span>'+escapeHtml(order.customerName)+'</span></div>'+
+      '<div class="ls-row"><span>First scanned</span><span>'+(order.scanTime?new Date(order.scanTime).toLocaleTimeString():"")+'</span></div>';
+    addFeedItem(order.awb, "DUPLICATE", true);
+    return;
+  }
+
+  order.status = "scanned";
+  order.scanTime = Date.now();
+  await saveOrders();
+
+  const inv = state.inventory.find(function(i){ return i.sku.toLowerCase() === order.sku.toLowerCase(); });
+  if(inv){
+    inv.qty = Math.max(0, inv.qty - order.qty);
+    await saveInventory();
+    checkInventoryThreshold(inv);
+  }
+
+  state.boxes.qty = Math.max(0, state.boxes.qty - 1);
+  state.boxes.usedThisSession += 1;
+  await saveBoxes();
+  checkBoxThreshold();
+
+  beepSuccess();
+  lastScanEl.className = "last-scan flash-ok";
+  lastScanEl.innerHTML =
+    '<div class="ls-row"><span>Status</span><span style="color:var(--green);">PACKED ✓</span></div>'+
+    '<div class="ls-row"><span>AWB No.</span><span>'+escapeHtml(order.awb)+'</span></div>'+
+    '<div class="ls-row"><span>Order ID</span><span>'+escapeHtml(order.orderId)+'</span></div>'+
+    '<div class="ls-row"><span>Customer</span><span>'+escapeHtml(order.customerName)+'</span></div>'+
+    '<div class="ls-row"><span>Address</span><span>'+escapeHtml(order.address)+'</span></div>'+
+    '<div class="ls-row"><span>SKU</span><span>'+escapeHtml(order.sku)+'</span></div>'+
+    '<div class="ls-row"><span>Product</span><span>'+escapeHtml(order.product)+'</span></div>'+
+    '<div class="ls-row"><span>Quantity</span><span>'+order.qty+'</span></div>'+
+    '<div class="ls-row"><span>Price</span><span>₹'+order.price+'</span></div>';
+  addFeedItem(order.awb, order.customerName + " · " + order.product + " · Qty " + order.qty, false);
+  renderAll();
+}
+
+function addFeedItem(awb, meta, isErr){
+  [document.getElementById("scanFeed"), document.getElementById("dashFeed")].forEach(function(feed){
+    if(!feed) return;
+    if(feed.querySelector(".empty")) feed.innerHTML = "";
+    const item = document.createElement("div");
+    item.className = "feed-item" + (isErr?" err":"");
+    item.innerHTML = '<span class="awb mono">'+escapeHtml(awb)+'</span><span class="meta">'+escapeHtml(meta)+' · '+new Date().toLocaleTimeString()+'</span>';
+    feed.prepend(item);
+  });
+  document.getElementById("feedCount").textContent = state.orders.filter(function(o){return o.status==="scanned";}).length + " scans";
+}
+
+/* =========================================================
+   INVENTORY
+   ========================================================= */
+document.getElementById("addInvBtn").addEventListener("click", async function(){
+  const sku = prompt("SKU:"); if(!sku) return;
+  const name = prompt("Product name:") || sku;
+  const qty = parseInt(prompt("Starting quantity:","0"),10) || 0;
+  state.inventory.push({ sku: sku, name: name, qty: qty, threshold:20, paused:false });
+  await saveInventory();
+  renderInventory();
+});
+
+function checkInventoryThreshold(item){
+  if(item.qty <= item.threshold && !item.paused){
+    maybeFireReminder("inv_"+item.sku, "Low stock: " + item.name, "Only " + item.qty + " left (SKU " + item.sku + "). Did you reorder stock?");
+  }
+}
+function checkBoxThreshold(){
+  if(state.boxes.qty <= state.boxes.threshold && !state.boxes.paused){
+    maybeFireReminder("boxes", "Packing boxes running low", "Only " + state.boxes.qty + " boxes left. Did you order more boxes?");
+  }
+}
+
+const reminderTimers = {};
+function maybeFireReminder(key, title, body){
+  const now = Date.now();
+  if(!reminderTimers[key] || now - reminderTimers[key] > 30*60*1000){
+    reminderTimers[key] = now;
+    pushNotification(title, body);
+    renderReminders();
+  }
+}
+setInterval(function(){
+  state.inventory.forEach(function(i){ if(i.qty<=i.threshold && !i.paused) checkInventoryThreshold(i); });
+  if(state.boxes.qty<=state.boxes.threshold && !state.boxes.paused) checkBoxThreshold();
+  renderReminders();
+}, 60*1000);
+
+function renderReminders(){
+  const lowInv = state.inventory.filter(function(i){return i.qty<=i.threshold && !i.paused;});
+  const lowBox = (state.boxes.qty<=state.boxes.threshold && !state.boxes.paused);
+
+  function build(items){
+    return items.map(function(html){
+      return '<div class="reminder-card"><div class="rtext">'+html.text+'</div><div class="ractions">'+html.actions+'</div></div>';
+    }).join("");
+  }
+
+  const dashEntries = [];
+  lowInv.forEach(function(i){
+    dashEntries.push({
+      text: '<b>'+escapeHtml(i.name)+'</b> (SKU '+escapeHtml(i.sku)+') is down to '+i.qty+' units. Did you order more stock?',
+      actions: '<button class="btn yes small" data-invyes="'+escapeHtml(i.sku)+'">Yes, ordered</button><button class="btn no small" data-invno="'+escapeHtml(i.sku)+'">No, not yet</button>'
+    });
+  });
+  if(lowBox) dashEntries.push({
+    text: '<b>Packing boxes</b> down to '+state.boxes.qty+'. Did you order more boxes?',
+    actions: '<button class="btn yes small" data-boxyes="1">Yes, ordered</button><button class="btn no small" data-boxno="1">No, not yet</button>'
+  });
+  document.getElementById("reminderZone").innerHTML = dashEntries.length ? build(dashEntries) : "";
+
+  document.getElementById("invReminders").innerHTML = lowInv.length ? build(lowInv.map(function(i){
+    return {
+      text: '<b>'+escapeHtml(i.name)+'</b> (SKU '+escapeHtml(i.sku)+') is at '+i.qty+' units — below your threshold of '+i.threshold+'. Did you order more stock?',
+      actions: '<button class="btn yes small" data-invyes="'+escapeHtml(i.sku)+'">Yes, ordered</button><button class="btn no small" data-invno="'+escapeHtml(i.sku)+'">No, not yet</button>'
+    };
+  })) : "";
+
+  document.getElementById("boxReminders").innerHTML = lowBox ? build([{
+    text: 'Boxes are at '+state.boxes.qty+' — below your threshold of '+state.boxes.threshold+'. Did you order more boxes?',
+    actions: '<button class="btn yes small" data-boxyes="1">Yes, ordered</button><button class="btn no small" data-boxno="1">No, not yet</button>'
+  }]) : "";
+
+  document.querySelectorAll("[data-invyes]").forEach(function(b){ b.addEventListener("click", function(){ answerInvReminder(b.dataset.invyes, true); }); });
+  document.querySelectorAll("[data-invno]").forEach(function(b){ b.addEventListener("click", function(){ answerInvReminder(b.dataset.invno, false); }); });
+  document.querySelectorAll("[data-boxyes]").forEach(function(b){ b.addEventListener("click", function(){ answerBoxReminder(true); }); });
+  document.querySelectorAll("[data-boxno]").forEach(function(b){ b.addEventListener("click", function(){ answerBoxReminder(false); }); });
+}
+
+async function answerInvReminder(sku, yes){
+  const item = state.inventory.find(function(i){return i.sku===sku;});
+  if(!item) return;
+  if(yes){ item.paused = true; toast("Reminders paused for " + item.name + ". They'll resume automatically once stock is topped up above " + item.threshold + ".", "ok"); }
+  else{ toast("Noted — you'll get another reminder for " + item.name + " in 30 minutes.", "info"); reminderTimers["inv_"+sku] = Date.now(); }
+  await saveInventory();
+  renderReminders();
+}
+async function answerBoxReminder(yes){
+  if(yes){ state.boxes.paused = true; toast("Box reminders paused. They'll resume automatically once stock is topped up.", "ok"); }
+  else{ toast("Noted — you'll get another box reminder in 30 minutes.", "info"); reminderTimers["boxes"] = Date.now(); }
+  await saveBoxes();
+  renderReminders();
+}
+
+function autoResumeCheck(){
+  state.inventory.forEach(function(i){ if(i.paused && i.qty > i.threshold) i.paused = false; });
+  if(state.boxes.paused && state.boxes.qty > state.boxes.threshold) state.boxes.paused = false;
+}
+
+function renderInventory(){
+  const body = document.getElementById("invBody");
+  if(!state.inventory.length){ body.innerHTML = '<tr><td colspan="5" class="empty">No products yet. Click <b>+ Add product</b> to start tracking stock.</td></tr>'; return; }
+  body.innerHTML = state.inventory.map(function(i,idx){
+    const low = i.qty <= i.threshold;
+    return '<tr>'+
+      '<td class="mono">'+escapeHtml(i.sku)+'</td>'+
+      '<td>'+escapeHtml(i.name)+'</td>'+
+      '<td><input class="editable mono" style="width:70px;" data-idx="'+idx+'" data-invqty value="'+i.qty+'"></td>'+
+      '<td>'+(low ? '<span class="pill low">Low stock</span>' : '<span class="pill ok">OK</span>')+'</td>'+
+      '<td><button class="btn ghost small" data-invdel="'+idx+'">Remove</button></td>'+
+    '</tr>';
+  }).join("");
+  body.querySelectorAll("[data-invqty]").forEach(function(inp){
+    inp.addEventListener("change", async function(){
+      const idx = +inp.dataset.idx;
+      state.inventory[idx].qty = Math.max(0, parseInt(inp.value,10)||0);
+      autoResumeCheck();
+      await saveInventory();
+      renderAll();
+    });
+  });
+  body.querySelectorAll("[data-invdel]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      state.inventory.splice(+btn.dataset.invdel,1);
+      await saveInventory();
+      renderAll();
+    });
+  });
+}
+
+/* =========================================================
+   BOXES
+   ========================================================= */
+document.getElementById("boxSetBtn").addEventListener("click", async function(){
+  const v = parseInt(document.getElementById("boxAdjust").value,10);
+  if(isNaN(v) || v<0){ toast("Enter a valid box count.", "err"); return; }
+  state.boxes.qty = v;
+  autoResumeCheck();
+  await saveBoxes();
+  document.getElementById("boxAdjust").value = "";
+  renderAll();
+  toast("Box stock updated.", "ok");
+});
+document.getElementById("boxThreshBtn").addEventListener("click", async function(){
+  const v = parseInt(document.getElementById("boxThreshInput").value,10);
+  if(isNaN(v) || v<0){ toast("Enter a valid threshold.", "err"); return; }
+  state.boxes.threshold = v;
+  await saveBoxes();
+  document.getElementById("boxThreshInput").value = "";
+  renderAll();
+});
+
+/* =========================================================
+   HISTORY + EXPORT
+   ========================================================= */
+document.getElementById("historySearch").addEventListener("input", renderHistory);
+
+function renderHistory(){
+  const q = (document.getElementById("historySearch").value||"").toLowerCase();
+  const scanned = state.orders.filter(function(o){return o.status==="scanned";}).sort(function(a,b){return b.scanTime-a.scanTime;});
+  const filtered = q ? scanned.filter(function(o){
+    return o.awb.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q) ||
+      o.sku.toLowerCase().includes(q) || o.orderId.toLowerCase().includes(q);
+  }) : scanned;
+  document.getElementById("historyCount").textContent = filtered.length + " of " + scanned.length + " scanned parcels";
+  const body = document.getElementById("historyBody");
+  if(!filtered.length){ body.innerHTML = '<tr><td colspan="9" class="empty">No scanned parcels ' + (q?'match that search':'yet') + '.</td></tr>'; return; }
+  body.innerHTML = filtered.map(function(o){
+    return '<tr>'+
+      '<td class="mono">'+new Date(o.scanTime).toLocaleString()+'</td>'+
+      '<td class="mono">'+escapeHtml(o.awb)+'</td>'+
+      '<td class="mono">'+escapeHtml(o.orderId)+'</td>'+
+      '<td>'+escapeHtml(o.customerName)+'</td>'+
+      '<td>'+escapeHtml(o.address)+'</td>'+
+      '<td class="mono">'+escapeHtml(o.sku)+'</td>'+
+      '<td>'+escapeHtml(o.product)+'</td>'+
+      '<td>'+o.qty+'</td>'+
+      '<td>₹'+o.price+'</td>'+
+    '</tr>';
+  }).join("");
+}
+
+document.getElementById("exportBtn").addEventListener("click", function(){
+  const scanned = state.orders.filter(function(o){return o.status==="scanned";}).sort(function(a,b){return a.customerName.localeCompare(b.customerName);});
+  if(!scanned.length){ toast("No scanned parcels to export yet.", "err"); return; }
+  const rows = scanned.map(function(o){
+    return {
+      "AWB No.": o.awb,
+      "Order ID": o.orderId,
+      "Customer Name": o.customerName,
+      "Address": o.address,
+      "Pincode": o.pincode,
+      "SKU": o.sku,
+      "Product": o.product,
+      "Quantity": o.qty,
+      "Selling Price (₹)": o.price,
+      "Scan Time": new Date(o.scanTime).toLocaleString(),
+    };
+  });
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws["!cols"] = [{wch:16},{wch:14},{wch:20},{wch:36},{wch:10},{wch:14},{wch:24},{wch:9},{wch:14},{wch:20}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Scanned Parcels");
+  const fname = "packing-station-export-" + new Date().toISOString().slice(0,10) + ".xlsx";
+  XLSX.writeFile(wb, fname);
+  toast("Exported " + scanned.length + " parcels to " + fname, "ok");
+});
+
+/* =========================================================
+   RENDER ALL
+   ========================================================= */
+function renderAll(){
+  const total = state.orders.length;
+  const scanned = state.orders.filter(function(o){return o.status==="scanned";}).length;
+  const pending = total - scanned;
+  const errors = document.querySelectorAll(".feed-item.err").length;
+
+  document.getElementById("statTotal").textContent = total;
+  document.getElementById("statScanned").textContent = scanned;
+  document.getElementById("statScannedNote").textContent = total ? Math.round(scanned/total*100)+"% complete" : "0% complete";
+  document.getElementById("statPending").textContent = pending;
+  document.getElementById("statErrors").textContent = errors;
+
+  document.getElementById("boxStat").textContent = state.boxes.qty;
+  document.getElementById("boxThreshDisplay").textContent = state.boxes.threshold;
+  document.getElementById("boxUsedStat").textContent = state.boxes.usedThisSession;
+
+  renderInventory();
+  renderReminders();
+  renderHistory();
+  document.getElementById("feedCount").textContent = scanned + " scans";
+}
+
+/* ---------------- boot ---------------- */
+(async function boot(){
+  await loadAll();
+  renderAll();
+  updateNotifStatus();
+  document.getElementById("scanDot").classList.remove("off");
+})();
+</script>
+</body>
+</html>

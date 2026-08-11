@@ -1,0 +1,35 @@
+{
+  "name": "dockrun-packing-station",
+  "version": "1.0.0",
+  "description": "DOCKRUN Packing Station Control — desktop app",
+  "main": "main.js",
+  "author": "You",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.dockrun.packingstation",
+    "productName": "DOCKRUN Packing Station",
+    "files": [
+      "index.html",
+      "main.js"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "keywords": []
+}
